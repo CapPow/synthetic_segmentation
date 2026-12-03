@@ -233,11 +233,11 @@ def run_metrics(model, cfg, device):
             all_preds.append(pred)
             all_labels.append(label)
 
-            # TEMP: per-image debug
-            pred_c = (pred == 1).sum() if num_classes == 2 else None
-            lbl_c = (label != 0).sum()
-            iou_fg = np.logical_and(pred > 0, label > 0).sum() / max(np.logical_or(pred > 0, label > 0).sum(), 1)
-            print(f"  {fname:<24} mask={msk_match[0]:<24} fg_pred={pred_c or 'n/a':>8} fg_gt={lbl_c:>8} iou_fg≈{iou_fg:.3f}")
+            # # TEMP: per-image debug
+            # pred_c = (pred == 1).sum() if num_classes == 2 else None
+            # lbl_c = (label != 0).sum()
+            # iou_fg = np.logical_and(pred > 0, label > 0).sum() / max(np.logical_or(pred > 0, label > 0).sum(), 1)
+            # print(f"  {fname:<24} mask={msk_match[0]:<24} fg_pred={pred_c or 'n/a':>8} fg_gt={lbl_c:>8} iou_fg≈{iou_fg:.3f}")
 
 
     if not all_preds:
