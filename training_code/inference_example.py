@@ -14,10 +14,11 @@ Examples:
         --visualize
 
     # Overlay for a specific image (by stem, e.g. "102")
-    python inference_example.py --checkpoint Milleville_mixing_38_real_500_synth.pth --dataset milleville \
+    python inference_example.py --checkpoint Milleville_mixing_38_real_500_synth.pt --dataset milleville \
         --visualize 10737 --output my_overlay.png
 
 Requires: torch, torchvision, numpy, pillow, huggingface_hub
+Optional (for GT contours in --visualize): scipy
 """
 
 import argparse
@@ -53,7 +54,6 @@ DATASETS = {
     },
 }
 
-# RGB colors for overlay (used with alpha ~100)
 CLASS_COLORS = {
     "hussein": [None, (0, 200, 0)],       # bg=none, leaf=green
     "milleville": [
@@ -73,6 +73,9 @@ def get_local_data(dataset: str) -> Path:
         repo_id=REPO_ID,
         allow_patterns=[f"{dataset}/*.pt", f"test_data/{dataset}/*"],
     )
+    clear_target = Path(local_dir).parent.parent
+    print(f"\n[INFO] Data cached at: {Path(local_dir).resolve()}")
+    print(f"[INFO] To reclaim space, remove: rm -rf '{clear_target}'\n")
     return Path(local_dir)
 
 
@@ -105,6 +108,31 @@ def mask_transform():
     ])
 
 
+# ─── Mask normalization (mirrors convert_mask in training) ─────────────────────
+
+# def normalize_mask(label: np.ndarray, num_classes: int) -> np.ndarray:
+#     """Convert raw pixel values to class IDs {0..num_classes-1}."""
+#     if num_classes == 2:
+#         # Hussein: any non-zero → foreground (1)
+#         return (label > 0).astype(np.int64)
+#     else:
+#         # Milleville: already in 0–4 class-ID space after conversion; clamp for safety
+#         label = label.astype(np.int64)
+#         label[label > 4] = 0
+#         return label
+def normalize_mask(label: np.ndarray, num_classes: int) -> np.ndarray:
+    if num_classes == 2:
+        return (label > 0).astype(np.int64)
+    else:
+        label = label.astype(np.int64)
+        # Same remap as training convert_mask for real Milleville data
+        label[(label == 4) | (label == 5) | (label == 6)] = 3   # barcode/stamp/attachment → notes
+        label[label == 7] = 4                                     # color_card → crc
+        label[label == 8] = 0                                     # other → background
+        label[label > 4] = 0                                      # safety clamp
+        return label
+
+
 # ─── Inference helper ──────────────────────────────────────────────────────────
 
 @torch.no_grad()
@@ -112,10 +140,10 @@ def predict(model: nn.Module, image_tensor: torch.Tensor, num_classes: int) -> n
     """Return hard prediction mask as [H, W] numpy array of class IDs."""
     out = model(image_tensor.unsqueeze(0))["out"][0].cpu()  # [C, H, W]
     if num_classes == 2:
-        pred = (torch.softmax(out, dim=0) > 0.5).long()
+        pred = (torch.softmax(out, dim=0)[1] > 0.5).long()
     else:
         pred = out.argmax(dim=0)
-    return pred.numpy()
+    return pred.numpy().astype(np.int64)
 
 
 # ─── Metrics (mirrors validate() in training code) ─────────────────────────────
@@ -148,12 +176,8 @@ def make_overlay(
     gt_mask: np.ndarray | None,
     dataset: str,
 ) -> Image.Image:
-    """Create a semi-transparent class-colored overlay on the source image.
-
-    If gt_mask is provided, draws GT contours in white for reference.
-    Returns an RGB PIL Image ready to save.
-    """
-    base = np.array(image).astype(np.float32)  # [H, W, 3]
+    """Semi-transparent class-colored prediction overlay + optional GT contours."""
+    base = np.array(image).astype(np.float32)
     colors = CLASS_COLORS[dataset]
     alpha = 100.0 / 255.0
 
@@ -167,54 +191,62 @@ def make_overlay(
 
     blended = base * (1 - alpha) + overlay * alpha
 
-    # Draw GT contours as thin white outlines (optional, if provided)
     if gt_mask is not None:
-        from scipy import ndimage
-        for c in range(1, len(colors)):
-            edge = ndimage.binary_erosion(gt_mask == c) ^ (gt_mask == c)
-            blended[edge] = 255.0
+        try:
+            from scipy import ndimage
+            for c in range(1, len(colors)):
+                edge = ndimage.binary_erosion(gt_mask == c) ^ (gt_mask == c)
+                blended[edge] = 255.0
+        except ImportError:
+            pass  # scipy not installed; skip GT contours
 
     return Image.fromarray(blended.astype(np.uint8))
 
 
 # ─── Main: metrics mode ────────────────────────────────────────────────────────
 
-def run_metrics(model, cfg, base_dir, device):
+def run_metrics(model, cfg, device):
     num_classes = cfg["num_classes"]
-    image_dir = base_dir / "test_data" / "hussein" if False else None
-    # Build correct paths based on dataset key in DATASETS
-    # (caller passes already-resolved dirs)
-
     tf_img = img_transform()
     tf_msk = mask_transform()
-
-    src_files = sorted(f for f in os.listdir(cfg["_image_dir"]) if "_src" in f or f.endswith((".jpg", ".png")))
+    image_dir = cfg["_image_dir"]
     mask_dir = cfg["_mask_dir"]
+
+    src_files = sorted(f for f in os.listdir(image_dir) if f.endswith((".jpg", ".jpeg", ".png")))
     print(f"Evaluating {len(src_files)} test images …")
 
     all_preds, all_labels = [], []
     with torch.no_grad():
         for fname in src_files:
             stem = os.path.splitext(fname)[0].replace("_src", "")
-            # find matching mask
-            msk_match = [f for f in os.listdir(mask_dir) if f.startswith(stem)]
+            msk_match = [f for f in os.listdir(mask_dir) if f.startswith(stem + "_msk")]
             if not msk_match:
+                print(f"  [WARN] no mask found for {fname}, skipping")
                 continue
 
-            img = Image.open(os.path.join(cfg["_image_dir"], fname)).convert("RGB")
+            img = Image.open(os.path.join(image_dir, fname)).convert("RGB")
             msk = Image.open(os.path.join(mask_dir, msk_match[0])).convert("L")
 
             pred = predict(model, tf_img(img).to(device), num_classes)
-            label = np.array(tf_msk(msk))
+            label = normalize_mask(np.array(tf_msk(msk)), num_classes)
 
             all_preds.append(pred)
             all_labels.append(label)
 
+            # TEMP: per-image debug
+            pred_c = (pred == 1).sum() if num_classes == 2 else None
+            lbl_c = (label != 0).sum()
+            iou_fg = np.logical_and(pred > 0, label > 0).sum() / max(np.logical_or(pred > 0, label > 0).sum(), 1)
+            print(f"  {fname:<24} mask={msk_match[0]:<24} fg_pred={pred_c or 'n/a':>8} fg_gt={lbl_c:>8} iou_fg≈{iou_fg:.3f}")
+
+
+    if not all_preds:
+        print("[ERROR] No valid image/mask pairs found.")
+        return None
+
     preds_t = torch.stack([torch.from_numpy(p) for p in all_preds])
     labels_t = torch.stack([torch.from_numpy(l) for l in all_labels])
-    metrics = compute_metrics(
-        preds_t.flatten(1).long(), labels_t.flatten(1).long(), num_classes,
-    )
+    metrics = compute_metrics(preds_t.flatten(1), labels_t.flatten(1), num_classes)
 
     print(f"\n{'Metric':<24} {'Value'}")
     print("-" * 36)
@@ -231,13 +263,13 @@ def run_metrics(model, cfg, base_dir, device):
 
 # ─── Main: visualize mode ──────────────────────────────────────────────────────
 
-def run_visualize(model, cfg, base_dir, device, image_stem=None, output_path=None):
+def run_visualize(model, cfg, device, dataset, image_stem=None, output_path=None):
     num_classes = cfg["num_classes"]
     tf_img = img_transform()
     tf_msk = mask_transform()
-
     image_dir = cfg["_image_dir"]
     mask_dir = cfg["_mask_dir"]
+
     src_files = sorted(f for f in os.listdir(image_dir) if f.endswith((".jpg", ".jpeg", ".png")))
 
     if image_stem is not None:
@@ -250,7 +282,7 @@ def run_visualize(model, cfg, base_dir, device, image_stem=None, output_path=Non
         chosen = random.choice(src_files)
 
     stem = os.path.splitext(chosen)[0].replace("_src", "")
-    msk_match = [f for f in os.listdir(mask_dir) if f.startswith(stem)]
+    msk_match = [f for f in os.listdir(mask_dir) if f.startswith(stem + "_msk")]
     if not msk_match:
         print(f"[ERROR] No matching mask for {chosen}")
         return None
@@ -258,54 +290,46 @@ def run_visualize(model, cfg, base_dir, device, image_stem=None, output_path=Non
     img = Image.open(os.path.join(image_dir, chosen)).convert("RGB")
     msk = Image.open(os.path.join(mask_dir, msk_match[0])).convert("L")
 
-    # Full-res crop of prediction back to original size for clean overlay
-    pred_full = predict(model, tf_img(img).to(device), num_classes)  # [640, 960]
-    gt_full = np.array(tf_msk(msk))                                  # [640, 960]
+    pred_full = predict(model, tf_img(img).to(device), num_classes)           # [640, 960]
+    gt_raw = np.array(tf_msk(msk))                                            # [640, 960] raw values
+    gt_full = normalize_mask(gt_raw, num_classes)                              # → class IDs
 
-    # Resize both back to image's native size for a cleaner overlay
+    # Resize prediction and GT back to native image size for clean overlay
     img_w, img_h = img.size
-    pred_resized = np.array(Image.fromarray(pred_full.astype(np.uint8) * 255).resize(
-        (img_w, img_h), Image.NEAREST)) // 255
-    gt_resized = np.array(Image.fromarray(gt_full.astype(np.uint8) * 255).resize(
-        (img_w, img_h), Image.NEAREST)) // 255
+    pred_resized = np.array(Image.fromarray(pred_full.astype(np.uint8))
+                                .resize((img_w, img_h), Image.NEAREST))
+    gt_resized   = np.array(Image.fromarray(gt_full.astype(np.uint8))
+                                .resize((img_w, img_h), Image.NEAREST))
 
-    overlay_img = make_overlay(img, pred_resized, gt_resized, dataset_key)
+    overlay_img = make_overlay(img, pred_resized, gt_resized, dataset)
 
     if output_path is None:
         output_path = f"{stem}_pred.png"
     overlay_img.save(output_path)
     print(f"Saved overlay → {os.path.abspath(output_path)}")
     print(f"  Source image : {chosen}")
-    print(f"  Predictions  : per-pixel class IDs (1-{num_classes-1}) over background (0)")
-    if gt_resized is not None:
-        print(f"  White contours : ground-truth boundaries")
+    print(f"  Prediction   : per-pixel class IDs (1–{num_classes - 1}) over background (0)")
+    print(f"  White contours: ground-truth boundaries (if scipy installed)")
     return output_path
 
 
 # ─── Entry point ────────────────────────────────────────────────────────────────
 
-dataset_key = None  # set in main()
-
 def main():
-    global dataset_key
-
     parser = argparse.ArgumentParser(
         description="Verify LaForge10k reference checkpoints or generate visual overlays.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__.split("Examples:")[1] if "Examples:" in (__doc__ or "") else None,
     )
     parser.add_argument("--checkpoint", required=True,
-                    help="Full checkpoint filename (e.g. 'Hussein_mixing_4_real_377_synth.pt')")
+                        help="Checkpoint filename (e.g. 'Hussein_mixing_4_real_377_synth.pt')")
     parser.add_argument("--dataset", required=True, choices=["hussein", "milleville"])
     parser.add_argument("--visualize", nargs="?", const="__random__", default=None,
                         metavar="IMAGE_STEM",
-                        help="Generate a visual overlay. Give an image stem (e.g. '102') "
-                             "for a specific image, or omit for a random pick.")
+                        help="Generate a visual overlay. Give an image stem for a specific "
+                             "image, or use the flag alone for a random pick.")
     parser.add_argument("--output", default=None,
                         help="Output path for --visualize PNG (default: <stem>_pred.png in cwd)")
 
     args = parser.parse_args()
-    dataset_key = args.dataset
     cfg = DATASETS[args.dataset]
     num_classes = cfg["num_classes"]
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -331,9 +355,10 @@ def main():
     # Dispatch
     if args.visualize is not None:
         stem = None if args.visualize == "__random__" else args.visualize
-        run_visualize(model, cfg, base_dir, device, image_stem=stem, output_path=args.output)
+        run_visualize(model, cfg, device, dataset=args.dataset,
+                      image_stem=stem, output_path=args.output)
     else:
-        run_metrics(model, cfg, base_dir, device)
+        run_metrics(model, cfg, device)
 
 
 if __name__ == "__main__":
