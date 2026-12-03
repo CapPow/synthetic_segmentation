@@ -44,6 +44,9 @@ python training_code/inference_example.py --checkpoint Milleville_mixing_38_real
 
 # additionally render a prediction overlay (random image, or pass an image stem):
 python training_code/inference_example.py --checkpoint Milleville_mixing_38_real_500_synth.pt --dataset milleville \
+    --visualize
+
+python training_code/inference_example.py --checkpoint Milleville_mixing_38_real_500_synth.pt --dataset milleville \
     --visualize 10737 --output my_overlay.png
 ```
 
