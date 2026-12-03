@@ -1,0 +1,48 @@
+# LaForge10k (synthetic_segmentation) — Python dependencies
+#
+# Experiments were run on ASU's Sol supercomputer in a conda env (Python 3.12):
+#   PyTorch 2.3.1 (cu121 wheels — the PyPI torch==2.3.1 Linux build; forward-compatible
+#   with newer CUDA drivers) + torchvision 0.18.1. Keep these two in lockstep: do not
+#   upgrade one without the other.
+#
+# Covers:
+#   training_code/          trainer (CUDA GPU required, large RAM*) and reference-model
+#                           inference (runs on CPU; auto-downloads checkpoints & test data
+#                           from huggingface.co/CapPow/laforge10k-reference-models)
+#   results/plot_results.py figure generation
+#   dataset_conversions/    one-off Hussein & Milleville -> harmonized format notebooks
+# * The trainer loads whole splits into RAM at init (~7.4 MB per 640x960 image, float32).
+#
+# NOT covered by design: synthesis/ is documentation-only and not supported as a runnable
+# pipeline — it targets Blender 4.x with the tree-gen addon at specific versions that have
+# since changed upstream (see synthesis/README.md). The label-image generator notebook in
+# particular only needs standard packages plus genalog (github.com/microsoft/genalog,
+# pip-installable), which is left unpinned here because synthesis/ is out of scope.
+
+# --- Core ML (pinned to the experiment environment) ------------------------------
+torch==2.3.1
+torchvision==0.18.1
+numpy==1.26.4
+scipy==1.13.1        # ndimage; module-level import in inference_example.py
+
+# --- Data / IO --------------------------------------------------------------------
+pillow>=10,<11      # experiment env used a pillow 10.x build (Apr 2024)
+pyyaml>=6.0,<7      # training config YAMLs
+opencv-python==4.10.0   # mask handling in dataset_conversions + label pipeline
+huggingface_hub>=0.23   # inference_example.py only; not part of the HPC training env,
+                        # so kept as a floor rather than an experiment-environment pin
+
+# --- Training ----------------------------------------------------------------------
+torchmetrics>=1.3,<2  # functional dice/mean_iou (module-level import in both trainer versions)
+tqdm>=4.65            # training-loop progress bars
+
+# --- Plotting (results/) ---------------------------------------------------------------
+pandas>=2.2,<2.3      # experiment env: pandas 2.2.x build (May 2024)
+matplotlib>=3.8,<3.9  # experiment env: matplotlib 3.8.x build (May 2024)
+seaborn==0.13.2
+
+# --- Milleville conversion notebook (dataset_conversions/) -----------------------------
+pycocotools>=2.0      # PlantCLEF COCO parsing; run on the machine holding the raw data,
+                      # so kept as a floor rather than an experiment-environment pin
+# panopticapi has no official PyPI release — install from its canonical repo:
+panopticapi @ git+https://github.com/cocodataset/panopticapi.git
