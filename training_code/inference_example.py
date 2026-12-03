@@ -5,15 +5,16 @@ Downloads required weights and test images from Hugging Face on first run
 (cached locally afterwards; no HF account needed).
 
 Examples:
+
     # Print full test-set metrics
-    python inference_example.py --checkpoint 4_real_377_synth.pth --dataset hussein
+    python inference_example.py --checkpoint Hussein_mixing_4_real_377_synth.pt --dataset hussein
 
     # Generate an overlay for a random image
-    python inference_example.py --checkpoint 4_real_377_synth.pth --dataset hussein \
+    python inference_example.py --checkpoint Hussein_mixing_4_real_377_synth.pt --dataset hussein \
         --visualize
 
     # Overlay for a specific image (by stem, e.g. "102")
-    python inference_example.py --checkpoint 38_real_500_synth.pth --dataset milleville \
+    python inference_example.py --checkpoint Milleville_mixing_38_real_500_synth.pth --dataset milleville \
         --visualize 10737 --output my_overlay.png
 
 Requires: torch, torchvision, numpy, pillow, huggingface_hub
@@ -68,10 +69,9 @@ CLASS_COLORS = {
 # ─── Data retrieval ─────────────────────────────────────────────────────────────
 
 def get_local_data(dataset: str) -> Path:
-    """Download weights + test data from HF into local cache. No auth required."""
     local_dir = snapshot_download(
         repo_id=REPO_ID,
-        allow_patterns=[f"{dataset}/*.pth", f"test_data/{dataset}/*"],
+        allow_patterns=[f"{dataset}/*.pt", f"test_data/{dataset}/*"],
     )
     return Path(local_dir)
 
@@ -295,7 +295,7 @@ def main():
         epilog=__doc__.split("Examples:")[1] if "Examples:" in (__doc__ or "") else None,
     )
     parser.add_argument("--checkpoint", required=True,
-                        help="Checkpoint filename (e.g. '4_real_377_synth.pth')")
+                    help="Full checkpoint filename (e.g. 'Hussein_mixing_4_real_377_synth.pt')")
     parser.add_argument("--dataset", required=True, choices=["hussein", "milleville"])
     parser.add_argument("--visualize", nargs="?", const="__random__", default=None,
                         metavar="IMAGE_STEM",
@@ -318,7 +318,7 @@ def main():
     cfg["_mask_dir"] = str(base_dir / "test_data" / args.dataset / cfg["mask_subdir"])
 
     # Load model
-    ckpt_path = base_dir / args.dataset / f"{args.checkpoint}"
+    ckpt_path = base_dir / args.dataset / args.checkpoint
     if not ckpt_path.exists():
         print(f"[ERROR] Checkpoint not found: {ckpt_path}")
         return
