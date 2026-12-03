@@ -1,20 +1,23 @@
-# Milleville_config.yaml
+# Milleville_synth_real_finetune_config.yaml
 style: "Milleville"
 run_name: "Milleville_mixing"
-metric_log_file: "Milleville_datamixing_results.txt"
+metric_log_file: "Milleville_mixing_results.txt"
 max_real_samples: 190
 num_classes: 5
-batch_size: 25
+batch_size: 4
 target_res: [640, 960]
 learning_rate: 0.0001
-num_epochs: 100
-train_src_dir: "/home/cpowel21/Desktop/synthetic_segmentation/real_datasets/plantclef/converted/plantclef_train_images/"
-train_mask_dir: "/home/cpowel21/Desktop/synthetic_segmentation/real_datasets/plantclef/converted/plantclef_train_masks/"
-validation_src_dir: "/home/cpowel21/Desktop/synthetic_segmentation/real_datasets/plantclef/converted/plantclef_val_images/"
-validation_mask_dir: "/home/cpowel21/Desktop/synthetic_segmentation/real_datasets/plantclef/converted/plantclef_val_masks/"
-test_src_dir: "/home/cpowel21/Desktop/synthetic_segmentation/real_datasets/plantclef/converted/plantclef_test_images/"
-test_mask_dir: "/home/cpowel21/Desktop/synthetic_segmentation/real_datasets/plantclef/converted/plantclef_test_masks/"
-synth_train_src_dir: "/home/cpowel21/Desktop/synthetic_segmentation/synthetic_dataset/synthetic_dataset/"
-synth_train_mask_dir: "/home/cpowel21/Desktop/synthetic_segmentation/synthetic_dataset/synthetic_dataset/"
-real_proportions: [0, 0.2, 0.3, 0.5, 1]
+num_epochs: 50
+train_src_dir: "/scratch/cpowel21/procedural_generation/datasets/plantclef/plantclef_train_images"
+train_mask_dir: "/scratch/cpowel21/procedural_generation/datasets/plantclef/plantclef_train_masks"
+validation_src_dir: "/scratch/cpowel21/procedural_generation/datasets/plantclef/plantclef_val_images"
+validation_mask_dir: "/scratch/cpowel21/procedural_generation/datasets/plantclef/plantclef_val_masks"
+test_src_dir: "/scratch/cpowel21/procedural_generation/datasets/plantclef/plantclef_test_images"
+test_mask_dir: "/scratch/cpowel21/procedural_generation/datasets/plantclef/plantclef_test_masks"
+synth_train_src_dir: "/scratch/cpowel21/procedural_generation/datasets/synthetic_dataset"
+synth_train_mask_dir: "/scratch/cpowel21/procedural_generation/datasets/synthetic_dataset"
+synth_val_src_dir: "/scratch/cpowel21/procedural_generation/datasets/synthetic_dataset_val/"
+synth_val_mask_dir: "/scratch/cpowel21/procedural_generation/datasets/synthetic_dataset_val/"
+real_proportions: [1, 0.5, 0.3, 0.2, 0.1, 0.05, 0.01, 0]
+#num_synth_samples: [0, 100, 190, 500, 1000]
 num_synth_samples: [0, 100, 190, 500, 1000, 5000, 10000]
